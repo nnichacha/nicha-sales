@@ -619,6 +619,8 @@ var STATE = {
   lastSyncedAt: null,
   commissionUnlocked: false,
   dailyReports: null,
+  priceRequests: null,
+  priceUI: { showAll: false, formOpen: false },
   dailyReportModalDate: null,
   focusDimension: "customer",
   focusMetric: "value",
@@ -664,6 +666,10 @@ function loadAll() {
   var rawD = LocalStore.get(DAILY_REPORTS_KEY);
   if (rawD) { try { STATE.dailyReports = JSON.parse(rawD); } catch (e) { STATE.dailyReports = []; } }
   else { STATE.dailyReports = []; }
+
+  var rawPR = LocalStore.get("emt-price-requests");
+  if (rawPR) { try { STATE.priceRequests = JSON.parse(rawPR); } catch (e) { STATE.priceRequests = []; } }
+  else { STATE.priceRequests = []; }
 
   var rawQ = LocalStore.get(QUARTER_PAID_KEY);
   if (rawQ) { try { STATE.quarterPaid = JSON.parse(rawQ); } catch (e) { STATE.quarterPaid = {}; } }
@@ -919,7 +925,7 @@ function firebasePush() {
   STATE.firebaseStatus = "syncing";
   renderSidebarFooter();
   var payload = JSON.stringify({
-    projects: STATE.projects, statuses: STATE.statuses, dailyReports: STATE.dailyReports, quarterPaid: STATE.quarterPaid,
+    projects: STATE.projects, statuses: STATE.statuses, dailyReports: STATE.dailyReports, quarterPaid: STATE.quarterPaid, priceRequests: STATE.priceRequests || [],
     updatedAt: new Date().toISOString(), updatedBy: "local"
   });
   fetch(firebaseDataUrl(), { method: "PUT", headers: { "Content-Type": "application/json" }, body: payload })
@@ -935,6 +941,7 @@ function applyRemoteData(data) {
   if (Array.isArray(data.statuses) && data.statuses.length) { STATE.statuses = data.statuses; changed = true; }
   if (Array.isArray(data.dailyReports)) { STATE.dailyReports = data.dailyReports; changed = true; }
   if (data.quarterPaid && typeof data.quarterPaid === "object") { STATE.quarterPaid = data.quarterPaid; changed = true; }
+  if (Array.isArray(data.priceRequests)) { STATE.priceRequests = data.priceRequests; changed = true; LocalStore.set("emt-price-requests", JSON.stringify(STATE.priceRequests)); }
   if (!changed) return;
   LocalStore.set(STORAGE_KEY, JSON.stringify(STATE.projects));
   LocalStore.set(STATUS_KEY, JSON.stringify(STATE.statuses));
@@ -1155,6 +1162,164 @@ function deleteDailyReport(id) {
   STATE.dailyReports = STATE.dailyReports.filter(function (r) { return r.id !== id; });
   persistDailyReports();
   showToast("ลบบันทึกแล้ว");
+}
+
+/* ============================== AWAITING PRICE (รอราคา) — shown in Action Center ============================== */
+var PRICE_REQ_KEY = "emt-price-requests";
+var PRICE_STATUSES = ["รอราคา", "ได้ราคาแล้ว", "ยกเลิก"];
+function persistPriceRequests() {
+  LocalStore.set(PRICE_REQ_KEY, JSON.stringify(STATE.priceRequests));
+  scheduleFirebasePush();
+}
+function priceDaysWaiting(r) {
+  if (!r || r.status !== "รอราคา") return null;
+  var d = new Date(r.reqDate + "T00:00:00");
+  if (isNaN(d.getTime())) return null;
+  var t = new Date(); t.setHours(0, 0, 0, 0);
+  return Math.max(0, Math.round((t - d) / 86400000));
+}
+function fmtThaiShort(s) {
+  var d = new Date(s + "T00:00:00");
+  if (isNaN(d.getTime())) return s || "-";
+  return d.getDate() + " " + COMM_MONTHS[d.getMonth()] + " " + String((d.getFullYear() + 543) % 100).padStart(2, "0");
+}
+function priceWaitBadge(days) {
+  if (days === null) return '<span style="font-size:11px;color:' + COLORS.muted + '">-</span>';
+  var col, bg;
+  if (days >= 5) { col = COLORS.red; bg = COLORS.redBg; }
+  else if (days >= 3) { col = COLORS.amber; bg = COLORS.amberBg; }
+  else { col = COLORS.green; bg = COLORS.greenBg; }
+  return '<span style="display:inline-block;font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:99px;color:' + col + ';background:' + bg + ';white-space:nowrap">รอ ' + days + ' วัน</span>';
+}
+function refreshPriceCard() {
+  var wrap = document.getElementById("price-card-wrap");
+  if (wrap) wrap.innerHTML = buildPriceInner();
+}
+function addPriceRequest(rec) {
+  if (!canEdit()) { showToast("คุณมีสิทธิ์ดูข้อมูลอย่างเดียว ไม่สามารถบันทึกได้"); return; }
+  var list = STATE.priceRequests || [];
+  var maxId = list.reduce(function (m, r) { return Math.max(m, Number(r.id) || 0); }, 0);
+  rec.id = maxId + 1;
+  STATE.priceRequests = list.concat([rec]);
+  persistPriceRequests();
+  STATE.priceUI.formOpen = false;
+  refreshPriceCard();
+  showToast("เพิ่มรายการรอราคาแล้ว");
+}
+function updatePriceReq(id, key, val) {
+  if (!canEdit()) { showToast("คุณมีสิทธิ์ดูข้อมูลอย่างเดียว ไม่สามารถแก้ไขได้"); refreshPriceCard(); return; }
+  STATE.priceRequests = (STATE.priceRequests || []).map(function (r) {
+    if (r.id !== id) return r;
+    var o = Object.assign({}, r); o[key] = val; return o;
+  });
+  persistPriceRequests();
+  showToast("บันทึกแล้ว");
+  if (key === "status") refreshPriceCard();
+}
+function deletePriceReq(id) {
+  if (!canEdit()) { showToast("คุณมีสิทธิ์ดูข้อมูลอย่างเดียว ไม่สามารถลบได้"); return; }
+  if (!window.confirm("ลบรายการนี้?")) return;
+  STATE.priceRequests = (STATE.priceRequests || []).filter(function (r) { return r.id !== id; });
+  persistPriceRequests();
+  refreshPriceCard();
+  showToast("ลบรายการแล้ว");
+}
+function togglePriceForm() { STATE.priceUI.formOpen = !STATE.priceUI.formOpen; refreshPriceCard(); }
+function togglePriceAll() { STATE.priceUI.showAll = !STATE.priceUI.showAll; refreshPriceCard(); }
+function onPriceSubmit(ev) {
+  ev.preventDefault();
+  var f = ev.target;
+  var v = function (n) { var el = f.elements.namedItem(n); return ((el && el.value) || "").trim(); };
+  var err = document.getElementById("pr-form-error");
+  if (!v("customer") || !v("item")) { if (err) { err.textContent = "กรุณากรอกลูกค้าและรายการ"; err.style.display = "block"; } return false; }
+  addPriceRequest({
+    reqDate: v("reqDate") || todayISO(), customer: v("customer"), item: v("item"), detail: v("detail"),
+    material: v("material"), qty: v("qty"), unit: v("unit"), needBy: v("needBy"), status: "รอราคา", note: v("note")
+  });
+  return false;
+}
+function buildPriceCard(d) {
+  return '<div class="card" style="margin-top:16px"><div id="price-card-wrap">' + buildPriceInner(d) + '</div></div>';
+}
+function buildPriceInner(d) {
+  d = d || computeDerived();
+  var editable = canEdit();
+  var ui = STATE.priceUI;
+  var all = (STATE.priceRequests || []).slice();
+  var waiting = all.filter(function (r) { return r.status === "รอราคา"; });
+  var rows = (ui.showAll ? all : waiting).sort(function (a, b) { return String(a.reqDate).localeCompare(String(b.reqDate)) || (a.id - b.id); });
+  var late = 0, mid = 0;
+  waiting.forEach(function (r) { var n = priceDaysWaiting(r); if (n !== null) { if (n >= 5) late++; else if (n >= 3) mid++; } });
+  var chip = function (label, val, col) { return '<span style="font-size:11.5px;color:' + COLORS.muted + '">' + label + ' <strong style="color:' + col + '">' + val + '</strong></span>'; };
+  var stColor = { "รอราคา": COLORS.amber, "ได้ราคาแล้ว": COLORS.green, "ยกเลิก": COLORS.muted };
+  var itemsHtml = rows.map(function (r, i) {
+    var sub = [r.material, ((r.qty || "") + " " + (r.unit || "")).trim()].filter(function (x) { return x; }).join(" · ");
+    var statusCell = editable
+      ? '<select class="field-input" style="padding:4px 6px;font-size:12px;min-width:150px;color:' + (stColor[r.status] || COLORS.text) + ';font-weight:600" onchange="updatePriceReq(' + r.id + ',\'status\',this.value)">' +
+        PRICE_STATUSES.map(function (s) { return '<option' + (s === r.status ? " selected" : "") + '>' + esc(s) + '</option>'; }).join("") + '</select>'
+      : '<span style="font-size:11.5px;font-weight:700;color:' + (stColor[r.status] || COLORS.muted) + '">' + esc(r.status) + '</span>';
+    var needCell = editable
+      ? '<input class="field-input" style="padding:4px 6px;font-size:12px;width:132px" value="' + attr(r.needBy || "") + '" placeholder="เช่น ธ.ค. 69" onchange="updatePriceReq(' + r.id + ',\'needBy\',this.value)"/>'
+      : '<span style="font-size:12px">' + esc(r.needBy || "-") + '</span>';
+    var noteCell = editable
+      ? '<input class="field-input" style="padding:4px 6px;font-size:12px;min-width:140px" value="' + attr(r.note || "") + '" placeholder="Note" onchange="updatePriceReq(' + r.id + ',\'note\',this.value)"/>'
+      : '<span style="font-size:12px;color:' + COLORS.muted + '">' + esc(r.note || "") + '</span>';
+    return '<tr class="row-hover">' +
+      '<td class="td-cell mono" style="font-size:12px;color:' + COLORS.blue + ';white-space:nowrap">' + (i + 1) +
+      (editable ? ' <button onclick="deletePriceReq(' + r.id + ')" title="ลบ" style="background:none;border:none;cursor:pointer;color:' + COLORS.muted + ';vertical-align:middle;padding:0 0 0 6px">' + icon("trash", 13) + '</button>' : '') + '</td>' +
+      '<td class="td-cell"><strong style="font-size:12.5px">' + esc(r.customer) + '</strong></td>' +
+      '<td class="td-cell" style="min-width:260px;max-width:340px"><div style="font-size:12.5px;font-weight:700">' + esc(r.item) + '</div>' +
+      (r.detail ? '<div style="font-size:11.5px;color:' + COLORS.muted + ';margin-top:2px">' + esc(r.detail) + '</div>' : '') +
+      (sub ? '<div style="font-size:11.5px;color:' + COLORS.muted + ';margin-top:2px">' + esc(sub) + '</div>' : '') + '</td>' +
+      '<td class="td-cell" style="font-size:11.5px;color:' + COLORS.muted + ';white-space:nowrap">' + esc(fmtThaiShort(r.reqDate)) + '</td>' +
+      '<td class="td-cell num-td" style="white-space:nowrap">' + esc(((r.qty || "") + " " + (r.unit || "")).trim() || "-") + '</td>' +
+      '<td class="td-cell">' + statusCell + '</td>' +
+      '<td class="td-cell">' + needCell + '</td>' +
+      '<td class="td-cell">' + priceWaitBadge(priceDaysWaiting(r)) + '</td>' +
+      '<td class="td-cell">' + noteCell + '</td>' +
+      '</tr>';
+  }).join("") || '<tr><td class="td-cell" colspan="9" style="text-align:center;padding:30px;color:' + COLORS.muted + '">No items awaiting a price</td></tr>';
+
+  var form = "";
+  if (editable && ui.formOpen) {
+    var custOpts = (d && d.customerNames ? d.customerNames : []).map(function (c) { return '<option value="' + attr(c) + '">'; }).join("");
+    form = '<form onsubmit="return onPriceSubmit(event)" style="background:' + COLORS.canvas + ';border-radius:10px;padding:14px;margin-bottom:14px">' +
+      '<div class="form-grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">' +
+      field("วันที่ขอราคา", '<input type="date" name="reqDate" class="field-input" value="' + todayISO() + '"/>') +
+      field("ลูกค้า *", '<input type="text" name="customer" class="field-input" list="pr-cust-list"/><datalist id="pr-cust-list">' + custOpts + '</datalist>') +
+      field("รายการ *", '<input type="text" name="item" class="field-input"/>') +
+      field("วัสดุ", '<input type="text" name="material" class="field-input"/>') +
+      field("จำนวน", '<input type="text" name="qty" class="field-input"/>') +
+      field("หน่วย", '<input type="text" name="unit" class="field-input"/>') +
+      field("ต้องการของ", '<input type="text" name="needBy" class="field-input" placeholder="เช่น 15 ธ.ค. 69"/>') +
+      '</div>' +
+      '<div style="margin-top:10px">' + field("รายละเอียด / เลขแบบ", '<input type="text" name="detail" class="field-input"/>') + '</div>' +
+      '<div style="margin-top:10px">' + field("หมายเหตุ", '<input type="text" name="note" class="field-input"/>') + '</div>' +
+      '<div id="pr-form-error" style="display:none;color:' + COLORS.red + ';font-size:12px;margin-top:8px"></div>' +
+      '<button type="submit" class="btn-primary" style="margin-top:12px">' + icon("check", 15) + ' บันทึก</button></form>';
+  }
+
+  return '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px">' +
+    '<div style="display:flex;align-items:center;gap:7px">' + icon("clock", 15, COLORS.amber) +
+    '<span class="disp" style="font-size:14.5px;color:' + COLORS.ink + '">Awaiting Price (รอราคา)</span></div>' +
+    '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">' +
+    chip("Waiting 5+ days", late, COLORS.red) + chip("3–4 days", mid, COLORS.amber) +
+    '<span style="font-size:12px;color:' + COLORS.muted + '">' + waiting.length + ' items</span>' +
+    (all.length > waiting.length ? '<button class="icon-btn" style="padding:2px 9px;border:1px solid ' + COLORS.line + ';border-radius:6px;font-size:11px;color:' + COLORS.blue + '" onclick="togglePriceAll()">' + (ui.showAll ? 'Hide closed' : 'Show closed (' + (all.length - waiting.length) + ')') + '</button>' : '') +
+    (editable ? '<button class="btn-primary" style="padding:5px 12px;font-size:12px" onclick="togglePriceForm()">' + icon(ui.formOpen ? "x" : "plus", 13) + ' ' + (ui.formOpen ? "ปิด" : "เพิ่มรายการ") + '</button>' : '') +
+    '</div></div>' + form +
+    '<div style="overflow-x:auto;max-height:460px;overflow-y:auto">' +
+    '<table><thead><tr>' +
+    '<th class="th-cell" style="position:sticky;top:0">No.</th>' +
+    '<th class="th-cell" style="position:sticky;top:0">Customer</th>' +
+    '<th class="th-cell" style="position:sticky;top:0">Description</th>' +
+    '<th class="th-cell" style="position:sticky;top:0">Requested</th>' +
+    '<th class="th-cell" style="position:sticky;top:0;text-align:right">Qty</th>' +
+    '<th class="th-cell" style="position:sticky;top:0">Status</th>' +
+    '<th class="th-cell" style="position:sticky;top:0">Needed By</th>' +
+    '<th class="th-cell" style="position:sticky;top:0"></th>' +
+    '<th class="th-cell" style="position:sticky;top:0">Note</th>' +
+    '</tr></thead><tbody>' + itemsHtml + '</tbody></table></div>';
 }
 
 /* ============================== DERIVED ANALYTICS ============================== */
@@ -1525,6 +1690,7 @@ function icon(name, size, color, extraStyle) {
     case "users": body = '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 20c0-3.3 2.5-5.5 5.5-5.5s5.5 2.2 5.5 5.5"/><circle cx="17.5" cy="8.5" r="2.4"/><path d="M15.8 14.6c2.3.3 4 2.2 4 5.4"/>'; break;
     case "pie": body = '<path d="M12 2v10l7.5 5.2A10 10 0 1 0 12 2Z"/><path d="M21.7 13a10 10 0 0 0-9.7-11"/>'; break;
     case "trophy": body = '<path d="M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M7 5H4a3 3 0 0 0 3 4"/><path d="M17 5h3a3 3 0 0 1-3 4"/><path d="M9.5 20.5h5"/><path d="M12 14v6.5"/>'; break;
+    case "clock": body = '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>'; break;
     case "wallet": body = '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/><circle cx="16.5" cy="14" r="1.1" fill="' + color + '"/>'; break;
     case "plus": body = '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>'; break;
     case "search": body = '<circle cx="10.5" cy="10.5" r="6.5"/><line x1="19" y1="19" x2="15.2" y2="15.2"/>'; break;
@@ -2220,6 +2386,7 @@ function cardTitleHtml(iconName, text) {
 /* ============================== RENDER: APP SHELL ============================== */
 var NAV_ITEMS = [
   { key: "dashboard", label: "ภาพรวม", icon: "dashboard" },
+  { key: "action", label: "Action Center", icon: "alert" },
   { key: "projects", label: "รายการงาน", icon: "list" },
   { key: "customers", label: "ลูกค้า", icon: "users" },
   { key: "status", label: "สถานะงาน", icon: "pie" },
@@ -2383,6 +2550,7 @@ function renderMain(derived) {
   else if (STATE.tab === "top10") html = renderTop10(derived);
   else if (STATE.tab === "commission") html = (STATE.commissionUnlocked && canEdit()) ? renderCommission(derived) : renderCommissionLocked();
   else if (STATE.tab === "dailyreport") html = renderDailyReportShell(derived);
+  else if (STATE.tab === "action") html = renderActionCenterPage(derived);
   el.innerHTML = html;
   if (STATE.tab === "projects") refreshProjectsTable(derived);
   if (STATE.tab === "customers") refreshCustomersTable(derived);
@@ -3060,10 +3228,9 @@ function buildWipCard(d) {
 
 var DASH_SECTIONS = [
   { id: "sec-kpi", n: 1, th: "Key Metrics", en: "", nav: "Key Metrics", desc: "Pipeline, Won, Lost, Pending and Win Rate" },
-  { id: "sec-action", n: 2, th: "Action Center", en: "", nav: "Action Center", desc: "Won jobs in progress and quotations awaiting a customer decision" },
-  { id: "sec-sales", n: 3, th: "Sales Performance", en: "", nav: "Sales", desc: "Monthly trend, top customers and quarterly summary" },
-  { id: "sec-break", n: 4, th: "Breakdown", en: "", nav: "Breakdown", desc: "By work type, customer and segment (Won only)" },
-  { id: "sec-detail", n: 5, th: "Detailed Summary", en: "", nav: "Details", desc: "Won sales by month, customer and work type" }
+  { id: "sec-sales", n: 2, th: "Sales Performance", en: "", nav: "Sales", desc: "Monthly trend, top customers and quarterly summary" },
+  { id: "sec-break", n: 3, th: "Breakdown", en: "", nav: "Breakdown", desc: "By work type, customer and segment (Won only)" },
+  { id: "sec-detail", n: 4, th: "Detailed Summary", en: "", nav: "Details", desc: "Won sales by month, customer and work type" }
 ];
 function dashGo(id) {
   var el = document.getElementById(id);
@@ -3086,6 +3253,11 @@ function dashGo(id) {
   window.addEventListener("scroll", function () { if (!ticking) { ticking = true; window.requestAnimationFrame(update); } }, { passive: true });
   window.setInterval(update, 800);
 })();
+
+function renderActionCenterPage(d) {
+  return sectionHeaderHtml("EMT · ACTION CENTER", "Action Center", "Won jobs in progress, items awaiting a price and quotations awaiting a customer decision") +
+    buildWipCard(d).replace('margin-top:16px', 'margin-top:0') + buildPriceCard(d) + buildForecastCard(d);
+}
 
 function renderDashboard(d) {
   var todayTxt = "";
@@ -3140,16 +3312,13 @@ function renderDashboard(d) {
       '</div>';
   }
   var rowQ3D = buildQ3DSection();
-  var row3 = buildForecastCard(d);
   var row4 = buildSummaryBreakdownCard();
 
-  var rowWip = buildWipCard(d);
   var navHtml = '<nav class="dash-nav" aria-label="Overview sections"><div class="dash-nav-pills">' +
     DASH_SECTIONS.map(function (s) { return '<a href="#' + s.id + '" data-sec="' + s.id + '" onclick="return dashGo(\'' + s.id + '\')"><b>' + s.n + '</b>' + esc(s.nav) + '</a>'; }).join("") +
     '</div>' + updatedBanner + '</nav>';
   var secBody = {
     "sec-kpi": kpiRow,
-    "sec-action": rowWip + row3,
     "sec-sales": row1 + rowQ3D,
     "sec-break": row2,
     "sec-detail": row4
