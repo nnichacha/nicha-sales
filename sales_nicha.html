@@ -1244,7 +1244,7 @@ function onPriceSubmit(ev) {
   if (!v("customer") || !v("item")) { if (err) { err.textContent = "กรุณากรอกลูกค้าและรายการ"; err.style.display = "block"; } return false; }
   addPriceRequest({
     reqDate: v("reqDate") || todayISO(), customer: v("customer"), item: v("item"), detail: v("detail"),
-    material: v("material"), qty: v("qty"), unit: v("unit"), needBy: v("needBy"), status: "รอราคา", note: v("note")
+    material: v("material"), qty: v("qty"), unit: v("unit"), status: "รอราคา", note: v("note")
   });
   return false;
 }
@@ -1268,9 +1268,6 @@ function buildPriceInner(d) {
       ? '<select class="field-input" style="padding:4px 6px;font-size:12px;min-width:150px;color:' + (stColor[r.status] || COLORS.text) + ';font-weight:600" onchange="updatePriceReq(' + r.id + ',\'status\',this.value)">' +
         PRICE_STATUSES.map(function (s) { return '<option' + (s === r.status ? " selected" : "") + '>' + esc(s) + '</option>'; }).join("") + '</select>'
       : '<span style="font-size:11.5px;font-weight:700;color:' + (stColor[r.status] || COLORS.muted) + '">' + esc(r.status) + '</span>';
-    var needCell = editable
-      ? '<input class="field-input" style="padding:4px 6px;font-size:12px;width:132px" value="' + attr(r.needBy || "") + '" placeholder="เช่น ธ.ค. 69" onchange="updatePriceReq(' + r.id + ',\'needBy\',this.value)"/>'
-      : '<span style="font-size:12px">' + esc(r.needBy || "-") + '</span>';
     var noteCell = editable
       ? '<input class="field-input" style="padding:4px 6px;font-size:12px;min-width:140px" value="' + attr(r.note || "") + '" placeholder="Note" onchange="updatePriceReq(' + r.id + ',\'note\',this.value)"/>'
       : '<span style="font-size:12px;color:' + COLORS.muted + '">' + esc(r.note || "") + '</span>';
@@ -1284,7 +1281,6 @@ function buildPriceInner(d) {
       '<td class="td-cell" style="font-size:11.5px;color:' + COLORS.muted + ';white-space:nowrap">' + esc(fmtThaiShort(r.reqDate)) + '</td>' +
       '<td class="td-cell num-td" style="white-space:nowrap">' + esc(((r.qty || "") + " " + (r.unit || "")).trim() || "-") + '</td>' +
       '<td class="td-cell">' + statusCell + '</td>' +
-      '<td class="td-cell">' + needCell + '</td>' +
       '<td class="td-cell">' + priceWaitBadge(priceDaysWaiting(r)) + '</td>' +
       '<td class="td-cell">' + noteCell + '</td>' +
       '</tr>';
@@ -1301,7 +1297,6 @@ function buildPriceInner(d) {
       field("วัสดุ", '<input type="text" name="material" class="field-input"/>') +
       field("จำนวน", '<input type="text" name="qty" class="field-input"/>') +
       field("หน่วย", '<input type="text" name="unit" class="field-input"/>') +
-      field("ต้องการของ", '<input type="text" name="needBy" class="field-input" placeholder="เช่น 15 ธ.ค. 69"/>') +
       '</div>' +
       '<div style="margin-top:10px">' + field("รายละเอียด / เลขแบบ", '<input type="text" name="detail" class="field-input"/>') + '</div>' +
       '<div style="margin-top:10px">' + field("หมายเหตุ", '<input type="text" name="note" class="field-input"/>') + '</div>' +
@@ -1326,7 +1321,6 @@ function buildPriceInner(d) {
     '<th class="th-cell" style="position:sticky;top:0">Requested</th>' +
     '<th class="th-cell" style="position:sticky;top:0;text-align:right">Qty</th>' +
     '<th class="th-cell" style="position:sticky;top:0">Status</th>' +
-    '<th class="th-cell" style="position:sticky;top:0">Needed By</th>' +
     '<th class="th-cell" style="position:sticky;top:0"></th>' +
     '<th class="th-cell" style="position:sticky;top:0">Note</th>' +
     '</tr></thead><tbody>' + itemsHtml + '</tbody></table></div>';
