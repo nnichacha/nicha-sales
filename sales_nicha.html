@@ -493,6 +493,16 @@ select.cell-input:hover, select.cell-input:focus { background-color: #fff; }
 input.cell-input { text-overflow: ellipsis; padding: 4px 8px; }
 input.cell-input[type=number]::-webkit-inner-spin-button, input.cell-input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 input.cell-input[type=number] { -moz-appearance: textfield; font-variant-numeric: tabular-nums; }
+
+/* Action Center compact (no inner scroll, easy to screenshot) */
+.ac-compact .card { padding: 12px 14px !important; margin-top: 10px !important; }
+.ac-compact .th-cell { padding: 5px 7px !important; font-size: 10.5px !important; }
+.ac-compact .td-cell { padding: 4px 7px !important; font-size: 11.5px !important; line-height: 1.3 !important; }
+.ac-compact .field-input, .ac-compact select.field-input { padding: 3px 6px !important; font-size: 11px !important; border-radius: 6px !important; }
+.ac-compact table { font-size: 11.5px; }
+.ac-compact #forecast-chart-wrap { margin-bottom: 8px !important; padding-bottom: 8px !important; }
+.ac-compact #forecast-chart-wrap svg { max-height: 150px; }
+.ac-compact .btn-primary { padding: 5px 10px !important; font-size: 11.5px !important; }
 </style>
 </head>
 <body>
@@ -1308,7 +1318,7 @@ function buildPriceInner(d) {
     (all.length > waiting.length ? '<button class="icon-btn" style="padding:2px 9px;border:1px solid ' + COLORS.line + ';border-radius:6px;font-size:11px;color:' + COLORS.blue + '" onclick="togglePriceAll()">' + (ui.showAll ? 'Hide closed' : 'Show closed (' + (all.length - waiting.length) + ')') + '</button>' : '') +
     (editable ? '<button class="btn-primary" style="padding:5px 12px;font-size:12px" onclick="togglePriceForm()">' + icon(ui.formOpen ? "x" : "plus", 13) + ' ' + (ui.formOpen ? "ปิด" : "เพิ่มรายการ") + '</button>' : '') +
     '</div></div>' + form +
-    '<div style="overflow-x:auto;max-height:460px;overflow-y:auto">' +
+    '<div style="overflow-x:auto">' +
     '<table><thead><tr>' +
     '<th class="th-cell" style="position:sticky;top:0">No.</th>' +
     '<th class="th-cell" style="position:sticky;top:0">Customer</th>' +
@@ -3111,7 +3121,7 @@ function buildForecastCard(d) {
     '<span class="mono" style="font-size:13px;font-weight:700;color:' + COLORS.amber + '">' + fmtTHB(total) + ' THB</span>' +
     '</div></div>' +
     '<div id="forecast-chart-wrap" style="margin-bottom:14px;padding-bottom:14px;border-bottom:1px dashed ' + COLORS.line + '">' + buildForecastChartInner() + '</div>' +
-    '<div style="overflow-x:auto;max-height:320px;overflow-y:auto">' +
+    '<div style="overflow-x:auto">' +
     '<table><thead><tr>' +
     '<th class="th-cell" style="position:sticky;top:0">Customer</th>' +
     '<th class="th-cell" style="position:sticky;top:0">Description</th>' +
@@ -3208,7 +3218,7 @@ function buildWipInner(d) {
     '<span style="font-size:12px;color:' + COLORS.muted + '">' + rows.length + ' jobs</span>' +
     '<span class="mono" style="font-size:13px;font-weight:700;color:' + COLORS.green + '">' + fmtTHB(total) + ' THB</span>' +
     '</div></div>' +
-    '<div style="overflow-x:auto;max-height:460px;overflow-y:auto">' +
+    '<div style="overflow-x:auto">' +
     '<table><thead><tr>' +
     '<th class="th-cell" style="position:sticky;top:0">Job No.</th>' +
     '<th class="th-cell" style="position:sticky;top:0">Customer</th>' +
@@ -3255,8 +3265,8 @@ function dashGo(id) {
 })();
 
 function renderActionCenterPage(d) {
-  return sectionHeaderHtml("EMT · ACTION CENTER", "Action Center", "Won jobs in progress, items awaiting a price and quotations awaiting a customer decision") +
-    buildWipCard(d).replace('margin-top:16px', 'margin-top:0') + buildPriceCard(d) + buildForecastCard(d);
+  return '<div class="ac-compact">' + sectionHeaderHtml("EMT · ACTION CENTER", "Action Center", "Won jobs in progress, items awaiting a price and quotations awaiting a customer decision") +
+    buildWipCard(d).replace('margin-top:16px', 'margin-top:0') + buildPriceCard(d) + buildForecastCard(d) + '</div>';
 }
 
 function renderDashboard(d) {
